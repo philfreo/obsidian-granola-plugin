@@ -25,6 +25,19 @@ const MAX_CANDIDATES = 8;
  */
 const MAX_PAGES = 100;
 
+/** A note id as REST issues it, which the MCP now uses for meetings too. */
+const REST_NOTE_ID = /^not_[A-Za-z0-9]+$/;
+
+/** A failed REST request, keeping the status so a missing note can be told from a refused key. */
+class GranolaApiError extends Error {
+	constructor(
+		readonly status: number,
+		target: string,
+	) {
+		super(`Granola API ${status} for ${target}`);
+	}
+}
+
 /**
  * One utterance, as Granola's REST API returns it.
  *
@@ -93,7 +106,7 @@ export async function fetchTranscriptSegments(
 			headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
 		});
 		if (!response.ok) {
-			throw new Error(`Granola API ${response.status} for note ${noteId}`);
+			throw new GranolaApiError(response.status, `note ${noteId}`);
 		}
 
 		const body = (await response.json()) as TranscriptPage;
@@ -179,7 +192,7 @@ async function getJson(apiKey: string, url: string): Promise<unknown> {
 	const response = await nodeFetch(url, {
 		headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
 	});
-	if (!response.ok) throw new Error(`Granola API ${response.status} for ${new URL(url).pathname}`);
+	if (!response.ok) throw new GranolaApiError(response.status, new URL(url).pathname);
 	return response.json();
 }
 
@@ -202,12 +215,12 @@ async function listNotesAround(apiKey: string, listedMs: number): Promise<NoteSu
 }
 
 /**
- * Find the REST id for a meeting the MCP identified.
+ * Find the REST id for a meeting the MCP identified by UUID.
  *
- * The two APIs name the same document differently: the MCP uses a UUID, while
- * REST issues its own prefixed id like `not_FlG2fDH18Hy7rn` and rejects the
- * UUID outright. The only field carrying both is `web_url`, which REST returns
- * on a note's detail and which ends with the UUID the MCP uses.
+ * Until late 2026 the two APIs named the same document differently: the MCP
+ * used a UUID, while REST issues its own prefixed id like `not_1a2B3c4D5e6F7g`
+ * and rejects the UUID outright. The only field carrying both is `web_url`,
+ * which REST returns on a note's detail and which ends with the UUID.
  *
  * Titles cannot stand in for this. Two different notes can share a title and a
  * timestamp when colleagues each capture the same meeting, so candidates are
@@ -242,12 +255,23 @@ export async function resolveNoteId(
  * The transcript for a meeting the MCP listed, or null when no REST note
  * matches it. Null rather than throwing, so the caller falls back to the MCP
  * transcript and the meeting keeps its notes even without a length.
+ *
+ * A meeting listed under a REST id is fetched by it directly, and a 404 there
+ * means the key cannot see that note. Only a UUID needs looking up first.
  */
 export async function fetchMeetingTranscript(
 	apiKey: string,
 	meetingId: string,
 	listedMs: number,
 ): Promise<TranscriptSegment[] | null> {
+	if (REST_NOTE_ID.test(meetingId)) {
+		try {
+			return await fetchTranscriptSegments(apiKey, meetingId);
+		} catch (error) {
+			if (error instanceof GranolaApiError && error.status === 404) return null;
+			throw error;
+		}
+	}
 	if (isNaN(listedMs)) return null;
 	const noteId = await resolveNoteId(apiKey, meetingId, listedMs);
 	if (!noteId) return null;
