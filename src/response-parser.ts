@@ -200,6 +200,24 @@ export function parseMeetingsResponse(xml: string): ParsedMeetingDetails[] {
 }
 
 /**
+ * The ids get_meetings answered under, keyed by the id each was asked for.
+ *
+ * Asked about a meeting by an id it no longer uses, Granola returns the
+ * meeting under its current id and echoes the one asked for as
+ * `requested_id`. A meeting asked for by its current id carries no such
+ * attribute and is left out.
+ */
+export function parseRequestedIds(xml: string): Map<string, string> {
+	const ids = new Map<string, string>();
+	for (const [, openTag] of xml.matchAll(/<meeting\s+((?:"[^"]*"|[^>"])*?)>/g)) {
+		const id = attr(openTag, "id");
+		const requested = attr(openTag, "requested_id");
+		if (id && requested && requested !== id) ids.set(requested, id);
+	}
+	return ids;
+}
+
+/**
  * The ids in a meeting's `<attachments>` element, in the order Granola lists
  * them. Screenshots carry a description as their text and photos arrive with
  * none, so both the paired and the self-closing tag are accepted. Only that

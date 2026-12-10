@@ -173,7 +173,7 @@ describe("fetchTranscriptSegments", () => {
 });
 
 describe("matching a meeting to its REST note", () => {
-	const MEETING = "4acc0662-0df0-44f3-8d52-7551f287789c";
+	const MEETING = "5f1d9c2e-8a34-4b6e-a7c0-3e9b1d2f4a68";
 	const listedMs = Date.parse("2026-09-30T17:00:00.000Z");
 	let calls: string[];
 
@@ -250,5 +250,47 @@ describe("matching a meeting to its REST note", () => {
 		api([{ id: "not_mine", created_at: "2026-09-30T17:00:00.000Z", uuid: MEETING }]);
 		expect(await fetchMeetingTranscript("grn_key", MEETING, NaN)).toBeNull();
 		expect(calls).toHaveLength(0);
+	});
+});
+
+describe("a meeting listed under its REST id", () => {
+	const NOTE = "not_1a2B3c4D5e6F7g";
+	let calls: string[];
+
+	function api(status: number) {
+		vi.spyOn(fetchModule, "nodeFetch").mockImplementation(((url: string) => {
+			calls.push(url);
+			if (status !== 200) return Promise.resolve({ ok: false, status });
+			return Promise.resolve({
+				ok: true,
+				status,
+				json: () => Promise.resolve({ transcript: [segment({ text: "hi" })], hasMore: false, cursor: null }),
+			});
+		}) as typeof fetchModule.nodeFetch);
+	}
+
+	beforeEach(() => {
+		calls = [];
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("fetches the transcript directly, without searching or needing a date", async () => {
+		api(200);
+		const segments = await fetchMeetingTranscript("grn_key", NOTE, NaN);
+		expect(segments?.map((s) => s.text)).toEqual(["hi"]);
+		expect(calls).toHaveLength(1);
+		expect(new URL(calls[0]).pathname).toBe(`/v1/notes/${NOTE}/transcript`);
+	});
+
+	it("reports no match when the key can't see the note", async () => {
+		api(404);
+		expect(await fetchMeetingTranscript("grn_key", NOTE, NaN)).toBeNull();
+	});
+
+	it("still throws when the key is refused", async () => {
+		api(401);
+		await expect(fetchMeetingTranscript("grn_bad", NOTE, NaN)).rejects.toThrow("401");
 	});
 });

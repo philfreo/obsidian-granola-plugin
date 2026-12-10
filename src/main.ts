@@ -13,11 +13,15 @@ import { fetchMeetingTranscript, spokenRange, formatSegments } from "./granola-a
 import type { SpokenRange } from "./granola-api";
 import {
 	parseMeetingsResponse,
+	parseRequestedIds,
 	parseTranscriptResponse,
 	parseAccountInfo,
+	parseGranolaDate,
 	buildMeetingData,
 	excludeSelf,
 } from "./response-parser";
+import type { ParsedMeeting } from "./response-parser";
+import { isLegacyMeetingId, legacyCandidates, replaceGranolaId } from "./legacy-ids";
 import { loadTemplate, applyTemplate, getFolderBasePath, resolveNotePath } from "./template";
 import { imageExtension, indexSyncedImages, isAttachmentId, resolveImageFolder } from "./images";
 
@@ -599,6 +603,8 @@ export default class GranolaSyncPlugin extends Plugin {
 			return { created: 0, updated: 0, skipped: 0 };
 		}
 
+		await this.adoptCurrentIds(mcp, listedMeetings, ctx);
+
 		// Filter to meetings that need syncing
 		const meetingsToSync = listedMeetings.filter((m) => {
 			if (this.settings.skipExistingNotes && ctx.existingDocs.has(m.id)) {
@@ -745,6 +751,55 @@ export default class GranolaSyncPlugin extends Plugin {
 		}
 
 		return { created, updated, skipped };
+	}
+
+	/**
+	 * Re-key notes saved under a meeting's old UUID to the id Granola lists it
+	 * under now, so they count as existing instead of being written again.
+	 *
+	 * get_meetings still accepts an old UUID and answers with the meeting under
+	 * its current id. Each note that resolves has its `granola_id` rewritten,
+	 * so it's looked up once rather than every sync, and only notes dated near
+	 * a listed meeting that has no note are asked about.
+	 */
+	private async adoptCurrentIds(
+		mcp: GranolaMcpClient,
+		listed: ParsedMeeting[],
+		ctx: SyncContext,
+	): Promise<void> {
+		const unmatchedDates = listed
+			.filter((m) => !ctx.existingDocs.has(m.id))
+			.map((m) => parseGranolaDate(m.date).isoDate);
+
+		const legacyNotes = [...ctx.existingDocs]
+			.filter(([id]) => isLegacyMeetingId(id))
+			.map(([id, file]) => {
+				const date: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.date;
+				return { id, date: typeof date === "string" ? date : null };
+			});
+		const candidates = legacyCandidates(legacyNotes, unmatchedDates);
+
+		for (let i = 0; i < candidates.length; i += 10) {
+			let current: Map<string, string>;
+			try {
+				current = parseRequestedIds(await mcp.getMeetings(candidates.slice(i, i + 10), "none"));
+			} catch (error) {
+				console.error("Granola: looking up current meeting ids failed", error);
+				return;
+			}
+			for (const [oldId, newId] of current) {
+				const file = ctx.existingDocs.get(oldId);
+				// Already has a note under the new id: leave the older copy alone.
+				if (!file || ctx.existingDocs.has(newId)) continue;
+				try {
+					await this.app.vault.process(file, (text) => replaceGranolaId(text, oldId, newId));
+				} catch (error) {
+					console.error(`Granola: updating the id in ${file.path} failed`, error);
+				}
+				ctx.existingDocs.delete(oldId);
+				ctx.existingDocs.set(newId, file);
+			}
+		}
 	}
 
 	/**

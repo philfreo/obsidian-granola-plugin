@@ -12,6 +12,7 @@ import {
 	nestSummaryHeadings,
 	decodeXmlEntities,
 	excludeSelf,
+	parseRequestedIds,
 } from "./response-parser";
 
 describe("decodeXmlEntities", () => {
@@ -298,6 +299,34 @@ Jane Doe (note creator) from Example Co (jane@example.com)
 		const start = Date.now();
 		expect(parseMeetingsResponse(truncated)).toEqual([]);
 		expect(Date.now() - start).toBeLessThan(100);
+	});
+});
+
+describe("parseRequestedIds", () => {
+	it("maps each id asked for to the one the meeting came back under", () => {
+		const xml = `<meetings_data>
+<meeting id="not_1a2B3c4D5e6F7g" title="Weekly Sync" meeting_at="2026-11-19T10:00:00-05:00" requested_id="0b8e2a3c-5d71-4f2a-9c11-2e6f4a7b9d30">
+<summary>Notes</summary>
+</meeting>
+<meeting id="not_9z8Y7x6W5v4U3t" title="Planning" requested_id="7c4d1e2f-3a5b-4c6d-8e9f-0a1b2c3d4e5f">
+<private_notes status="empty" />
+</meeting>
+<meeting id="not_5k4J3h2G1f0D9s" title="Already current">
+</meeting>
+</meetings_data>`;
+		expect(parseRequestedIds(xml)).toEqual(
+			new Map([
+				["0b8e2a3c-5d71-4f2a-9c11-2e6f4a7b9d30", "not_1a2B3c4D5e6F7g"],
+				["7c4d1e2f-3a5b-4c6d-8e9f-0a1b2c3d4e5f", "not_9z8Y7x6W5v4U3t"],
+			]),
+		);
+	});
+
+	it("does not read requested_id as the meeting's own id", () => {
+		const [meeting] = parseMeetingsResponse(
+			`<meeting requested_id="0b8e2a3c-5d71-4f2a-9c11-2e6f4a7b9d30" id="not_1a2B3c4D5e6F7g" title="Weekly Sync"></meeting>`,
+		);
+		expect(meeting.id).toBe("not_1a2B3c4D5e6F7g");
 	});
 });
 
