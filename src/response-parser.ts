@@ -14,7 +14,7 @@ export interface ParsedMeeting {
 	/** Granola's own link to the note; "" when the response omits it. */
 	url: string;
 	participants: ParsedParticipant[];
-	/** Images Granola holds for the meeting, from list_meetings; 0 when absent. */
+	/** Images Granola holds for the meeting, from search_meetings; 0 when absent. */
 	attachmentCount: number;
 }
 
@@ -137,13 +137,14 @@ function attr(openTag: string, name: string): string {
 const NO_SUMMARY = /^(?:No summary\.?|[^\n]*\bno AI summary has been generated\b[^\n]*)$/i;
 
 /**
- * Parse the XML-ish list_meetings / get_meetings response into meeting objects.
+ * Parse the XML-ish search_meetings / get_meetings response into meeting objects.
  * When called on get_meetings response, also extracts private_notes and summary.
+ * Upcoming calendar events are `<upcoming_meeting>` elements, which this
+ * leaves out.
  *
  * Attributes are read by name rather than by position: Granola adds and
- * reorders them over time (list_meetings now also emits `captured_by_me`,
- * `listed_as_participant` and `is_workspace_visible`), and a positional
- * pattern silently matches nothing when that happens.
+ * reorders them over time, and a positional pattern silently matches nothing
+ * when that happens.
  *
  * The open-tag pattern consumes quoted values whole (`"[^"]*"`) before
  * falling back to any character that is neither `>` nor `"`, so a `>`
@@ -215,6 +216,19 @@ export function parseRequestedIds(xml: string): Map<string, string> {
 		if (id && requested && requested !== id) ids.set(requested, id);
 	}
 	return ids;
+}
+
+/**
+ * Where a search_meetings page leaves off: the cursor for the next page, ""
+ * on the last one, and whether Granola stopped short of the end without
+ * offering a way on.
+ */
+export function parsePagination(xml: string): { cursor: string; incomplete: boolean } {
+	const openTag = xml.match(/<pagination\s+((?:"[^"]*"|[^>"])*?)\/?>/)?.[1] ?? "";
+	return {
+		cursor: attr(openTag, "next_cursor"),
+		incomplete: attr(openTag, "completion_status") === "incomplete",
+	};
 }
 
 /**

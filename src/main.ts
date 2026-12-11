@@ -588,7 +588,7 @@ export default class GranolaSyncPlugin extends Plugin {
 		// List meetings
 		let listResponse: string;
 		try {
-			listResponse = await mcp.listMeetings(
+			listResponse = await mcp.searchMeetings(
 				this.settings.syncTimeRange,
 				this.settings.onlyMyMeetings,
 			);
@@ -598,7 +598,10 @@ export default class GranolaSyncPlugin extends Plugin {
 			throw error;
 		}
 
-		const listedMeetings = parseMeetingsResponse(listResponse);
+		// A meeting can turn up on two pages if it changes while they're read.
+		const listedMeetings = [
+			...new Map(parseMeetingsResponse(listResponse).map((m) => [m.id, m])).values(),
+		];
 		if (listedMeetings.length === 0) {
 			return { created: 0, updated: 0, skipped: 0 };
 		}
