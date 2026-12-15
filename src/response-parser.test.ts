@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
 	parseMeetingsResponse,
 	parseParticipants,
-	parseTranscriptResponse,
+	parseTranscriptPage,
 	parseAccountInfo,
 	formatTranscriptText,
 	parseGranolaDate,
@@ -445,17 +445,43 @@ describe("nestSummaryHeadings", () => {
 	});
 });
 
-describe("parseTranscriptResponse", () => {
-	it("extracts transcript from JSON", () => {
-		expect(parseTranscriptResponse('{"transcript":"  hello world  "}')).toBe("hello world");
+describe("parseTranscriptPage", () => {
+	it("extracts transcript from JSON and keeps edge whitespace so pages join exactly", () => {
+		expect(
+			parseTranscriptPage(
+				JSON.stringify({ transcript: "  Me: end.", truncated: true, offset: 0, next_offset: 9 }),
+			),
+		).toEqual({ text: "  Me: end.", paged: true, offset: 0, truncated: true, nextOffset: 9 });
 	});
 
 	it("returns empty string when JSON has no transcript", () => {
-		expect(parseTranscriptResponse('{"id":"x"}')).toBe("");
+		expect(parseTranscriptPage('{"id":"x"}')).toEqual({
+			text: "",
+			paged: true,
+			offset: 0,
+			truncated: false,
+			nextOffset: undefined,
+		});
 	});
 
 	it("falls back to raw text when not JSON", () => {
-		expect(parseTranscriptResponse("  just text  ")).toBe("just text");
+		expect(parseTranscriptPage("  just text  ")).toEqual({
+			text: "  just text  ",
+			paged: false,
+			offset: 0,
+			truncated: false,
+		});
+	});
+
+	it("treats non-object JSON and plain text containing braces as plain text", () => {
+		for (const raw of ["123", "true", "null", "[1, 2]", 'Me: check {"a": 1} in config']) {
+			expect(parseTranscriptPage(raw)).toEqual({
+				text: raw,
+				paged: false,
+				offset: 0,
+				truncated: false,
+			});
+		}
 	});
 
 	it("extracts transcript when JSON is prefixed with a preamble", () => {
@@ -464,7 +490,13 @@ describe("parseTranscriptResponse", () => {
 			"",
 			'{\n  "id": "abc",\n  "title": "A Meeting",\n  "transcript": " Speaker: hello.  Microphone: hi. "\n}',
 		].join("\n");
-		expect(parseTranscriptResponse(response)).toBe("Speaker: hello.  Microphone: hi.");
+		expect(parseTranscriptPage(response)).toEqual({
+			text: " Speaker: hello.  Microphone: hi. ",
+			paged: true,
+			offset: 0,
+			truncated: false,
+			nextOffset: undefined,
+		});
 	});
 });
 
