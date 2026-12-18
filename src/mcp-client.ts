@@ -3,6 +3,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { GranolaAuthProvider } from "./auth";
 import { nodeFetch } from "./fetch";
 import { parsePagination } from "./response-parser";
+import { readTranscript, TRANSCRIPT_PAGE_CHARS } from "./paging";
 
 const MCP_SERVER_URL = "https://mcp.granola.ai/mcp";
 
@@ -180,8 +181,19 @@ export class GranolaMcpClient {
 		return { data: image.data!, mimeType: image.mimeType ?? "" };
 	}
 
+	/**
+	 * The whole transcript. Granola returns at most `max_chars` per call (default
+	 * 40,000, cap 80,000), cut at an utterance boundary, so this asks for the
+	 * largest page and follows `next_offset` until `truncated` is false.
+	 */
 	async getTranscript(meetingId: string): Promise<string> {
-		return this.callToolText("get_meeting_transcript", { meeting_id: meetingId });
+		return readTranscript((offset) =>
+			this.callToolText("get_meeting_transcript", {
+				meeting_id: meetingId,
+				max_chars: TRANSCRIPT_PAGE_CHARS,
+				...(offset ? { offset } : {}),
+			}),
+		);
 	}
 
 	async getAccountInfo(): Promise<string> {
@@ -200,7 +212,15 @@ export class GranolaMcpClient {
 			throw new Error("Not connected to Granola");
 		}
 		const result = await this.client.callTool({ name, arguments: args });
-		return result.content as ToolContent[];
+		const content = (result.content ?? []) as ToolContent[];
+		// A tool error comes back as an ordinary reply with `isError` set. Read
+		// as data, its text would be written as a transcript, or end a paged
+		// list early because it has no pagination tag.
+		if (result.isError) {
+			const text = content.map((c) => c.text ?? "").join("\n").trim();
+			throw new Error(`Granola ${name} failed: ${text || "no details"}`);
+		}
+		return content;
 	}
 }
 

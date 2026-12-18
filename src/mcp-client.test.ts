@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { buildSearchMeetingsArgs, GranolaMcpClient, syncWindow } from "./mcp-client";
+import { TRANSCRIPT_PAGE_CHARS } from "./paging";
 import type { GranolaAuthProvider } from "./auth";
 
 // Thursday 10 December 2026, 3:30 PM local time.
@@ -104,5 +105,70 @@ describe("searchMeetings", () => {
 		await mcp.searchMeetings("this_week", true, THURSDAY);
 
 		expect(callTool).toHaveBeenCalledTimes(2);
+	});
+
+	it("throws when a later search page is a tool error, rather than keeping the first page", async () => {
+		const mcp = new GranolaMcpClient({} as GranolaAuthProvider);
+		(mcp as unknown as { client: unknown }).client = {
+			callTool: async ({ arguments: args }: { arguments: Record<string, unknown> }) =>
+				args.cursor
+					? { isError: true, content: [{ type: "text", text: "rate limited" }] }
+					: {
+							content: [
+								{
+									type: "text",
+									text: page([], 'has_more="true" completion_status="more_available" next_cursor="c2"'),
+								},
+							],
+						},
+		};
+
+		await expect(mcp.searchMeetings("last_30_days", false, THURSDAY)).rejects.toThrow("rate limited");
+	});
+});
+
+describe("getTranscript", () => {
+	it("asks for the largest transcript page and continues from next_offset", async () => {
+		const calls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
+		const mcp = new GranolaMcpClient({} as GranolaAuthProvider);
+		(mcp as unknown as { client: unknown }).client = {
+			callTool: async (req: { name: string; arguments: Record<string, unknown> }) => {
+				calls.push(req);
+				const offset = (req.arguments.offset as number | undefined) ?? 0;
+				const reply =
+					offset === 0
+						? { id: "meeting-1", transcript: "  Me: part one.", offset: 0, truncated: true, next_offset: 15 }
+						: { id: "meeting-1", transcript: "  Them: part two.", offset: 15, truncated: false };
+				return { content: [{ type: "text", text: JSON.stringify(reply) }] };
+			},
+		};
+
+		const text = await mcp.getTranscript("meeting-1");
+
+		expect(calls).toEqual([
+			{
+				name: "get_meeting_transcript",
+				arguments: { meeting_id: "meeting-1", max_chars: TRANSCRIPT_PAGE_CHARS },
+			},
+			{
+				name: "get_meeting_transcript",
+				arguments: { meeting_id: "meeting-1", max_chars: TRANSCRIPT_PAGE_CHARS, offset: 15 },
+			},
+		]);
+		expect(text).toBe("Me: part one.  Them: part two.");
+	});
+
+	it("throws on a tool error instead of reading its text as a transcript", async () => {
+		const mcp = new GranolaMcpClient({} as GranolaAuthProvider);
+		(mcp as unknown as { client: unknown }).client = {
+			callTool: async () => ({
+				isError: true,
+				content: [{ type: "text", text: "max_chars must be at most 80000" }],
+			}),
+		};
+
+		await expect(mcp.getTranscript("meeting-1")).rejects.toThrow(
+			"Granola get_meeting_transcript failed: max_chars must be at most 80000",
+		);
 	});
 });
