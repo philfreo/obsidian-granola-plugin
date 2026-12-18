@@ -81,6 +81,8 @@ export function applyTemplate(
 			.map((name) => `  - "[[${name}]]"`)
 			.join("\n"),
 		granola_url: meeting.url,
+		granola_account_label: meeting.accountLabel,
+		granola_account_email: meeting.accountEmail,
 		granola_duration_min: meeting.durationMinutes,
 		// Retired in favour of the two names above, and deliberately still
 		// here: a template that reaches for it renders nothing rather than

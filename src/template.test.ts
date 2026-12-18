@@ -27,6 +27,8 @@ function meeting(overrides: Partial<MeetingData> = {}): MeetingData {
 		transcript: "",
 		participants: [],
 		images: [],
+		accountLabel: "",
+		accountEmail: "",
 		...overrides,
 	};
 }
@@ -436,6 +438,28 @@ describe("the retired granola_duration name", () => {
 		const m = meeting({ durationMinutes: "74" });
 		expect(applyTemplate("{{granola_duration}}", m)).toBe("");
 		expect(applyTemplate("{{#granola_duration}}x{{/granola_duration}}", m)).toBe("");
+	});
+});
+
+describe("account variables", () => {
+	const synced = meeting({
+		accountLabel: "jane@example.com (Example Co)",
+		accountEmail: "jane@example.com",
+	});
+
+	it("names the account that synced the meeting", () => {
+		expect(
+			applyTemplate("{{granola_account_label}} / {{granola_account_email}}", synced),
+		).toBe("jane@example.com (Example Co) / jane@example.com");
+	});
+
+	it("renders nothing when the account was never identified", () => {
+		expect(
+			applyTemplate(
+				"{{#granola_account_email}}account: {{granola_account_email}}{{/granola_account_email}}",
+				meeting(),
+			),
+		).toBe("");
 	});
 });
 

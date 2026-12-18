@@ -140,6 +140,12 @@ When Granola captures your shared screen it keeps screenshots of it, and you can
 - `{{granola_attendees_list}}` - YAML list format
 - `{{granola_attendees_linked_list}}` - YAML list with links
 
+### Account
+- `{{granola_account_label}}` - The Granola account that synced the meeting, as settings lists it (e.g., "jane@example.com (Example Co)")
+- `{{granola_account_email}}` - That account's email address alone (e.g., "jane@example.com")
+
+With more than one account connected, these tell notes apart by the account they came from, for example `granola_account: {{granola_account_email}}` in frontmatter. A meeting more than one account can see names whichever account last wrote its note.
+
 ### Conditional Blocks
 
 Use `{{#variable}}...{{/variable}}` to only render content when a variable is non-empty:

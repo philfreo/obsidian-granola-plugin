@@ -712,6 +712,8 @@ export default class GranolaSyncPlugin extends Plugin {
 				if (this.settings.excludeSelfFromAttendees && account.email) {
 					meetingData.participants = excludeSelf(meetingData.participants, account.email);
 				}
+				meetingData.accountLabel = account.label ?? "";
+				meetingData.accountEmail = account.email ?? "";
 
 				const existingFile = ctx.existingDocs.get(details.id);
 				// Resolved before rendering, because the images are filed

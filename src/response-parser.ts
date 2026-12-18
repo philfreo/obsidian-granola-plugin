@@ -42,6 +42,10 @@ export interface MeetingData {
 	participants: ParsedParticipant[];
 	/** Vault filenames of the meeting's downloaded images, in Granola's order. */
 	images: string[];
+	/** The connected account that synced the meeting, as settings names it. */
+	accountLabel: string;
+	/** That account's signed-in address; "" when Granola didn't report one. */
+	accountEmail: string;
 }
 
 /**
@@ -543,5 +547,7 @@ export function buildMeetingData(
 		transcript: formatTranscriptText(transcript),
 		participants: details.participants,
 		images: [],
+		accountLabel: "",
+		accountEmail: "",
 	};
 }
